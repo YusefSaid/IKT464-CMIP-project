@@ -1,31 +1,35 @@
 #!/usr/bin/env bash
-# Health check for the EC-EARTH3 downloads. Prints no URLs or access tokens.
+# Health check for the EC-EARTH3 downloads. 
+# Prints no URLs or access tokens.
 #
-#   bash src/check_downloads.sh        # measures current speed over 60 s
-#   bash src/check_downloads.sh 20     # quicker, 20 s measurement
+# Usage: 
+#   bash src/check_downloads.sh        # measures current speed over 60 s 
+#   bash src/check_downloads.sh 20     # quicker, 20 s measurement 
 
-cd ~/IKT464-CMIP-project || { echo "project folder not found"; exit 1; }
-M=${1:-60}
-declare -A SIZE=([historical]=59982783406 [ssp126]=60656201821 [ssp585]=60874380344)
-SCEN="historical ssp126 ssp585"
-hr()  { numfmt --to=iec --suffix=B --format=%.1f "$1"; }
-pct() { awk -v n="$1" -v t="$2" 'BEGIN{printf "%.1f", 100*n/t}'; }
-hide_tokens() { sed -E 's/access_token=[^&" ]*/access_token=***/g'; }
 
-echo "== Workspace =="
-echo "  container: $(hostname | awk -F- '{print $(NF-1)"-"$NF}')"
-echo "  up since:  $(ps -o lstart= -p 1)   <- if this is after you last left, the workspace restarted"
-echo "  disk free: $(df -h --output=avail . | tail -1 | tr -d ' ')"
-mem=$(cat /sys/fs/cgroup/memory.current 2>/dev/null) && \
-  echo "  memory:    $(( mem / 1073741824 )) GiB used of 96"
+# START - check that we are in the right folder
+cd ~/IKT464-CMIP-project || { echo "project folder not found"; exit 1; }                    # this is the workspace root, where the data folder is located
+M=${1:-60}                                                                                  # measurement duration in seconds - checks every 60 s by default
+declare -A SIZE=([historical]=59982783406 [ssp126]=60656201821 [ssp585]=60874380344)        # expected sizes of the downloaded files in bytes
+SCEN="historical ssp126 ssp585"                                                             # scenarios to check
+hr()  { numfmt --to=iec --suffix=B --format=%.1f "$1"; }                                    # human-readable file size
+pct() { awk -v n="$1" -v t="$2" 'BEGIN{printf "%.1f", 100*n/t}'; }                          # human-readable percentage
+hide_tokens() { sed -E 's/access_token=[^&" ]*/access_token=***/g'; }                       # hide access tokens in logs
 
-echo; echo "== Running downloads =="
-running=$(pgrep -af download_data | grep -o 'raw/[a-z0-9]*/' | cut -d/ -f2 | sort -u)
-if [ -n "$running" ]; then echo "$running" | sed 's/^/  /'; else echo "  none running"; fi
+echo "== Workspace =="                                                                                    # check the workspace status  
+echo "  container: $(hostname | awk -F- '{print $(NF-1)"-"$NF}')"                                         # container name is the last two parts of the hostname
+echo "  up since:  $(ps -o lstart= -p 1)   <- if this is after you last left, the workspace restarted"    # check when the workspace was last started
+echo "  disk free: $(df -h --output=avail . | tail -1 | tr -d ' ')"                                       # check how much disk space is left in the workspace
+mem=$(cat /sys/fs/cgroup/memory.current 2>/dev/null) && \                                                 # check how much memory is used in the workspace
+  echo "  memory:    $(( mem / 1073741824 )) GiB used of 96"                                              # and how much is available (96 GiB in total)
 
-echo; echo "== Progress =="
-declare -A START
-for s in $SCEN; do
+echo; echo "== Running downloads =="                                                        # check which downloads are currently running
+running=$(pgrep -af download_data | grep -o 'raw/[a-z0-9]*/' | cut -d/ -f2 | sort -u)       # get the list of scenarios that are currently being downloaded
+if [ -n "$running" ]; then echo "$running" | sed 's/^/  /'; else echo "  none running"; fi  # print the list of running downloads, or "none" if there are none
+
+echo; echo "== Progress =="                 # check the progress of each download
+declare -A START                            # store the starting size of each download to measure speed later        
+for s in $SCEN; do                          # check the status of each scenario
   f=data/raw/$s/EC-EARTH3.mat
   if [ -f "$f" ]; then
     n=$(stat -c%s "$f")
@@ -64,6 +68,7 @@ fi
 
 echo; echo "== Link expiry =="
 if [ -f data/raw/urls.env ]; then
+
   # shellcheck disable=SC1091
   source data/raw/urls.env
   now=$(date +%s)
